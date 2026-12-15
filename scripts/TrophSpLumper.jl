@@ -19,7 +19,7 @@ const ID_COLS = ["sp_id", "original_sp_id", "prev_id"]
 # 0/1 flag columns: trophospecies gets 1 if any member has 1
 # (a mixed terr/aqu trophospecies becomes terr=1, aqu=1, i.e. a both-habitat node)
 const FLAG_COLS = ["animal", "terr", "aqu"]
-any_flag(x) = (v = collect(skipmissing(x)); isempty(v) ? missing : Int(any(==(1), v)))
+any_flag(x) = (v = collect(skipmissing(x)); isempty(v) ? missing : maximum(v))
 
 # Helper function for dealing with values in lumped trophospecies
 # All values identical -> that value, type preserved.
@@ -115,7 +115,8 @@ function lump_trophospecies(input_dir::String, output_dir::String)
 
         transforms = Any[nrow => :n_lumped]
         for col in keep
-               f = col in ID_COLS ? join_values : col in FLAG_COLS ? any_flag : collapse_values
+               f = col in ID_COLS ? join_values : 
+                   col in FLAG_COLS ? any_flag  : collapse_values
             push!(transforms, col => f => col)
         end
 
