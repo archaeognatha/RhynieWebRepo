@@ -185,6 +185,11 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
             error("DIMENSION MISMATCH for $SLN_ID: Matrix has $(size(sp_A, 1)) rows, but Species Info has $(nrow(sp_P)) rows.")
         end
 
+        for col in (:animal, :terr, :aqu)
+            hasproperty(sp_P, col) && !(nonmissingtype(eltype(sp_P[!, col])) <: Real) &&
+                error("$SLN_ID: column $col is not numeric (lumping artifact?)")
+        end
+
         # convert guild column to strings
         sp_P.guild = string.(sp_P.guild)
         
