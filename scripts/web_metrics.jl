@@ -17,6 +17,7 @@
 #   --maxtime N     chain-search time limit per species, seconds (default: 10)
 #   --seed N        RNG seed for module detection (default: 1)
 #   --n-null N      degree-preserving null webs for Q z-score (default: 0 = skip)
+#   --guilds        also write GuildMetrics_<name>.csv to node-dir (webs with meaningful guilds only)
 # ============================================================
 
 using CSV, DataFrames, Graphs, LinearAlgebra, Random, Statistics
@@ -64,19 +65,24 @@ function parse_args()
         maxtime  = parse(Float64, opt_val("--maxtime", "10")),
         seed     = parse(Int, opt_val("--seed", "1")),
         n_null   = parse(Int, opt_val("--n-null", "0")),
+        guilds   = "--guilds" in ARGS,
     )
 end
 
 # ------------------------------------------------------------
 # main
 function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
-              node_dir::AbstractString, maxtime::Real, seed::Integer, n_null::Integer)
+              node_dir::AbstractString, maxtime::Real, seed::Integer, n_null::Integer,
+              guilds::Bool)
 
     # one named row of network-level metrics per web; becomes the WebMetrics table
     web_rows = NamedTuple[]
 
     # create an empty dataframe to populate with node-level metric values for each web
     node_out = DataFrame()
+
+    # one named row per guild per web; becomes the GuildMetrics table (only filled with --guilds)
+    guild_rows = NamedTuple[]
 
     # store the filenames of the matrix files from the specified directory 
     matrix_files = sort(filter(f -> occursin(r"matrix_.*\.csv", f), readdir(in_dir; join=true)))
@@ -94,7 +100,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         ## Assumes filename format: "matrix_WEBID.csv"
         SLN_ID = match(r"matrix_(.*)\.csv", basename(matrix_path)).captures[1]
         # Find the corresponding species info file
-        ## We look for "speciesinfo_WEBID.csv" in the info_files list
+        ## Look for "speciesinfo_WEBID.csv" in the info_files list
         expected_info_name = "speciesinfo_$(SLN_ID).csv"
         matching_info = filter(f -> basename(f) == expected_info_name, info_files)
         if isempty(matching_info)
@@ -140,7 +146,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         no_species = size(sp_A)[1]
         ## link density
         L_D = interactions/no_species
-        ## directed connectance, L/S^2 (S^2 because cannibalistic links are possible and counted in L)
+        ## directed connectance, L/S^2 (S^2 includes cannibalistic links)
         C = interactions/no_species^2
 
         #------------------------------------#
@@ -234,8 +240,8 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         
         #------------------------------------#
         ### Green fraction: proportion of resource pathways that trace to living producers
-        # NaN if the web has no detritus node (would be 1 for every consumer by default)
-        # or has animals with no recorded diet (their pathways can't be traced)
+        # NaN if the web has no detritus node (otherwise would be 1 for every consumer)
+        # or has animals with no recorded diet (pathways can't be traced)
         green_frac, green_direct = Detritus > 0 && BasalAnimals == 0 ?
             basal_derived_fraction(sp_A, Float64.(is_producer)) :
             (fill(NaN, no_species), fill(NaN, no_species))        
@@ -248,10 +254,10 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         green_direct_sd   = std(green_direct[cons_idx])
 
         #------------------------------------#
-        ### Habitat connectivity (only for webs with multiple habitat assignments):
+        ### Habitat connectivity (only for webs with habitat assignments):
         # Quantifies terrestrial nodes with direct or indirect aquatic basal resources, and vice versa
         # This is a minimum estimate for cross-habitat subsidies, as it excludes transfer
-        # of detritus between habitats, and for Rhynie interhabitat predation is not included. 
+        # of detritus between habitats, and for Rhynie, interhabitat predation is not included. 
         # Dual-habitat basal nodes are divided evenly half to each habitat.
         has_habitat = hasproperty(sp_P, :terr) && hasproperty(sp_P, :aqu)
         is_terr = has_habitat ? (coalesce.(sp_P.terr, 0) .== 1) : falses(no_species)
@@ -385,31 +391,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
 
         # loop is the fraction of all species involved in non-cannibalistic cycles (e.g., Dunne et al. 2008)
         loop = sum(spp_in_loops)/no_species
-        #------------------------------------#
-        ### Guild-level metrics (ntp and closeness centralities) ###
-        
-        # create new columns filled with 0.0 (Float64)
-        sp_P[!, :guild_ntp] = fill(0.0, nrow(sp_P))
-        sp_P[!, :guild_out_closeness] = fill(0.0, nrow(sp_P))
-        sp_P[!, :guild_in_closeness] = fill(0.0, nrow(sp_P))
 
-        # get list of unique guilds
-        guild_names = unique(sp_P.guild)
-
-        for g in guild_names
-            logical_mask = sp_P.guild .== g
-
-            ntp_mean = mean(sp_P.sp_ntp[logical_mask])
-            sp_P.guild_ntp[logical_mask] .= ntp_mean
-
-            out_closeness_mean = mean(sp_P.sp_out_closeness[logical_mask])
-            sp_P.guild_out_closeness[logical_mask] .= out_closeness_mean
-            
-            in_closeness_mean = mean(sp_P.sp_in_closeness[logical_mask])
-            sp_P.guild_in_closeness[logical_mask] .= in_closeness_mean
-
-        end
-        
         #------------------------------------#
         ### Clustering + modularity (on undirected network) ###
         
@@ -455,7 +437,10 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         # accumulate this web's node rows for the stacked node-level output
         append!(node_out, sp_P; cols = :union, promote = true)
 
-        # push metrics to SLN_stats_out
+        # summarize this web's nodes by guild
+        guilds && append!(guild_rows, guild_metrics(sp_P, SLN_ID))
+
+        # push metrics to web_rows
         push!(web_rows, (; SLN_ID, Detritus, S = no_species, interactions, L_D, C, 
             Basal, Top, Carniv, Herbiv, Herbiv_true, ProdFeed, 
             Animals, BasalAnimals, AnimHerbiv_true, AnimPred,
@@ -474,6 +459,9 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
 
     # save node_out as a csv
     CSV.write(joinpath(node_dir, "NodeMetrics_$(name).csv"), node_out)
+
+    # save guild_rows as a csv
+    guilds && CSV.write(joinpath(node_dir, "GuildMetrics_$(name).csv"), DataFrame(guild_rows))
 
     return nothing
 end
@@ -498,5 +486,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     println("  maxtime:  ", a.maxtime)
     println("  seed:     ", a.seed)
     println("  n-null:   ", a.n_null)
-    main(a.in_dir, a.name, a.out, a.node_dir, a.maxtime, a.seed, a.n_null)
+    println("  guilds:   ", a.guilds)
+    main(a.in_dir, a.name, a.out, a.node_dir, a.maxtime, a.seed, a.n_null, a.guilds)
 end

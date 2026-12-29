@@ -7,9 +7,10 @@
 #   4. Trophic loops
 #   5. Max chain length
 #   6. Modularity
+#   7. Guild metrics
 # ============================================================
 
-using Graphs, LinearAlgebra, Random, Statistics
+using DataFrames, Graphs, LinearAlgebra, Random, Statistics
 
 # ============================================================
 # 1. Closeness
@@ -313,4 +314,50 @@ end
 function null_Qz(Au, Q_obs, n_null, rng)
     Qn = [best_partition(rewire(Au, rng), rng)[2] for _ in 1:n_null]
     (Q_obs - mean(Qn)) / std(Qn)
+end
+
+# ============================================================
+# 7. Guild metrics
+# ============================================================
+
+# Chance that two randomly chosen members of a guild are in the same module.
+# 1 = guild always together, 0 = every member in a different module.
+# NaN for guilds with one node, or if modules weren't calculated for this web.
+function module_cohesion(modules)
+    n = length(modules)
+    (n < 2 || any(ismissing, modules)) && return NaN
+    counts = [count(==(c), modules) for c in unique(modules)]   # members per module
+    return sum(counts .* (counts .- 1)) / (n * (n - 1))
+end
+
+# Module holding the most members of a guild (ties: lowest module number).
+# Module numbers are only comparable within one web.
+function main_module(modules)
+    any(ismissing, modules) && return missing
+    labels = sort(unique(modules))
+    return labels[argmax([count(==(c), modules) for c in labels])]
+end
+
+# Summarize a web's node table (sp_P) by guild. Returns one named row per guild.
+# A node spanning guilds ("a;b") counts fully in each, so n_nodes can sum to more than S.
+# SDs are NaN for guilds with one node.
+function guild_metrics(sp_P, SLN_ID)
+    node_guilds = [strip.(split(g, ';')) for g in sp_P.guild]   # guild name(s) of each node
+    rows = NamedTuple[]
+    for guild in unique(reduce(vcat, node_guilds))
+        d = sp_P[[guild in gs for gs in node_guilds], :]        # member nodes
+        push!(rows, (; SLN_ID, guild,
+            n_nodes         = nrow(d),
+            ntp_mean        = mean(d.sp_ntp),
+            ntp_max         = maximum(d.sp_ntp),
+            ntp_sd          = std(d.sp_ntp),
+            green_frac_mean = mean(d.sp_green_frac),    # proportion of resource pathways tracing to living producers
+            n_prey_mean     = mean(d.sp_no_prey),       # links down to resources
+            n_preds_mean    = mean(d.sp_no_preds),      # links up to consumers
+            module_PC_mean  = mean(d.sp_module_PC),     # 0 = links stay in own module, towards 1 = spread across modules
+            module_cohesion = module_cohesion(d.sp_module),
+            main_module     = main_module(d.sp_module)
+        ))
+    end
+    return rows
 end

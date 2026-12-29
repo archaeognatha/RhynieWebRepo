@@ -20,9 +20,9 @@ RHYNIE="rhynie_unlumped_complete rhynie_unlumped_terr rhynie_unlumped_aqu
         rhynie_lumped_complete   rhynie_lumped_terr   rhynie_lumped_aqu"
 EMPIRICAL="deruiter_soil ecoweb other_modern"   # messel and digel_soil have their own blocks (3a, 3b)
 
-metrics() {                # $1 = folder holding matrix_*.csv / speciesinfo_*.csv
+metrics() {                # $1 = folder holding matrix_*.csv / speciesinfo_*.csv; anything after it is passed on
   echo "--- web_metrics: $1"
-  julia --project=. scripts/web_metrics.jl --in-dir "$1"
+  julia --project=. scripts/web_metrics.jl --in-dir "$@"
 }
 
 k=0
@@ -37,7 +37,7 @@ for ds in $RHYNIE; do
       --n-reps  "$N_REPS" --seed "$((BASE_SEED + k))"
   julia --project=. scripts/TrophSpLumper.jl --in-dir "SLNs/$ds/raw"   # writes SLNs/$ds/ts
   metrics "SLNs/$ds/raw"
-  metrics "SLNs/$ds/ts"
+  metrics "SLNs/$ds/ts" --guilds
 done
 
 # ---- 2. Niche nulls (optional), drawn from new Rhynie ts metrics
@@ -62,7 +62,7 @@ Rscript scripts/sln_builder_Messel.R \
     --out         SLNs/messel/raw
 julia --project=. scripts/TrophSpLumper.jl --in-dir SLNs/messel/raw   # writes SLNs/messel/ts
 #metrics SLNs/messel/raw
-metrics SLNs/messel/ts
+metrics SLNs/messel/ts --guilds
 
 # ---- 3b. Digel: rebuild the 48 plot webs -> trophospecies -> metrics
 echo "=== digel_soil ==="
@@ -71,11 +71,12 @@ julia --project=. scripts/sln_builder_digel_soil.jl \
     --out-dir SLNs/digel_soil/raw --create
 julia --project=. scripts/TrophSpLumper.jl --in-dir SLNs/digel_soil/raw   # writes SLNs/digel_soil/ts
 metrics SLNs/digel_soil/raw
-metrics SLNs/digel_soil/ts
+metrics SLNs/digel_soil/ts --guilds
 
-# ---- 3c. Other empirical webs: inputs unchanged, metrics only
+# ---- 3c. Other empirical webs -> trophospecies -> metrics
 for ds in $EMPIRICAL; do
   echo "=== $ds ==="
+  julia --project=. scripts/TrophSpLumper.jl --in-dir "SLNs/$ds/raw"   # writes SLNs/$ds/ts
   metrics "SLNs/$ds/raw"
   metrics "SLNs/$ds/ts"
 done
