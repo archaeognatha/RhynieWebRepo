@@ -1,0 +1,316 @@
+# ============================================================
+# metric_functions.jl
+# Functions used by web_metrics.jl. Nothing here runs on its own.
+#   1. Closeness
+#   2. Tracing resource pathways to basal nodes (green fraction, habitat coupling)
+#   3. Basal node report
+#   4. Trophic loops
+#   5. Max chain length
+#   6. Modularity
+# ============================================================
+
+using Graphs, LinearAlgebra, Random, Statistics
+
+# ============================================================
+# 1. Closeness
+# ============================================================
+
+# Harmonic closeness (Marchiori & Latora 2000; Boldi & Vigna 2014): mean of 1/d to all
+# other nodes, unreachable nodes contributing 0. Bounded 0-1; works for disconnected webs.
+function closeness(dists, self, S, INF)
+    sum(1 / d for (k, d) in enumerate(dists) if k != self && d < INF; init = 0.0) / (S - 1)
+end
+
+# ============================================================
+# 2. Tracing resource pathways to basal nodes
+# ============================================================
+
+# Function to calculate the proportion of a node's resource pathways that trace back to 
+# basal nodes with a given weight. Equivalent to the expected weight reached 
+# by a walk down resource links, choosing uniformly among a node's resources
+# at each step. Weights on non-basal nodes are currently ignored
+# Returns (propagated, direct); direct is the one-step version, NaN for basal nodes.
+function basal_derived_fraction(A::AbstractMatrix, basal_weight::AbstractVector{<:Real})
+    S     = size(A, 1)
+    k     = vec(sum(A, dims = 2))      # number of resources per node
+    cons  = findall(>(0), k)
+    basal = findall(==(0), k)
+
+    g = zeros(Float64, S)
+    direct = fill(NaN, S)
+    g[basal] .= basal_weight[basal]
+    isempty(cons) && return g, direct
+
+    W = A[cons, :] ./ k[cons]          # row-normalised consumer rows
+    b = W[:, basal] * g[basal]         # one-step share drawn from weighted basal nodes
+    direct[cons] = b
+    try
+        g[cons] = (I - W[:, cons]) \ b
+    catch err
+        err isa SingularException || rethrow()
+        @warn "basal_derived_fraction: no path from some consumer to a basal node"
+        return fill(NaN, S), direct
+    end
+    return g, direct
+end
+
+# ============================================================
+# 3. Basal node report
+# ============================================================
+
+# Basal node report to flag miscoded basal species/detritus
+# Lists unique basal node compositions (avoids repeating across replicates)
+# Splits lumped trophospecies on ';'
+function report_basal(SLN_ID, guilds, is_basal, is_detritus, seen)
+    new_rows = Tuple{String, Bool}[]
+    for i in findall(is_basal)
+        parts = [(String(p), is_detritus[i]) for p in split(guilds[i], ';')]
+        any(p -> !(p in seen), parts) || continue
+        union!(seen, parts)
+        push!(new_rows, (guilds[i], is_detritus[i]))
+    end
+    isempty(new_rows) && return
+    println("   BASAL REPORT ($SLN_ID) — basal guilds not seen before:")
+    for (g, det) in sort(new_rows)
+        println("      ", det ? "detritus  " : "producer  ", g)
+    end
+end
+
+# ============================================================
+# 4. Trophic loops
+# ============================================================
+
+"""
+    nodes_in_loops(A::AbstractMatrix{<:Integer})
+
+Return a boolean vector indicating which nodes are part of at least one
+directed simple cycle in the adjacency matrix `A`.
+Self-loops (A[i,i] = 1) are ignored.
+"""
+function nodes_in_loops(A::AbstractMatrix{<:Integer})
+    n = size(A, 1)
+    @assert size(A, 1) == size(A, 2) "Adjacency matrix must be square"
+
+    # Remove self-loops (cannibalism)
+    B = transpose(copy(A))
+    for i in 1:n
+        B[i,i] = 0
+    end
+
+    # Create directed graph
+    G = DiGraph(B)
+
+    # Find strongly connected components
+    comps = strongly_connected_components(G)
+
+    # Nodes in SCCs of size ≥ 2 are guaranteed to be in at least one cycle
+    node_on_cycle = falses(n)
+    for comp in comps
+        if length(comp) > 1
+            node_on_cycle[comp] .= true
+        end
+    end
+
+    return node_on_cycle
+end
+
+# ============================================================
+# 5. Max chain length
+# ============================================================
+
+# Defines recursive function to find depth
+    #    'current_node': The species we are looking at
+    #    'visited': A list of species already in this specific food chain
+
+function get_max_chain_depth(node_id, matrix, visited, start_time, time_limit)
+        
+    # Find all prey for this node (Where matrix row has 1s)
+    prey_list = findall(matrix[node_id, :] .== 1)
+        
+    # If no prey, this is the end of the line (Basal)
+    if isempty(prey_list)
+        return 1.0
+    end
+    
+    max_prey_depth = 0.0
+    
+    for prey in prey_list
+        # --- TIME CHECK ---
+        # Check time inside the loop. 
+        # If time runs out, we BREAK the loop but keep our current 'max_prey_depth'.
+        if (time() - start_time) > time_limit
+            break 
+        end
+        # ---------------------------
+
+        # Only proceed if we haven't eaten this species in this chain yet
+        if !(prey in visited)
+            
+            # Add prey to visited list for the next step
+            push!(visited, prey)
+            
+            # Go deeper
+            depth = get_max_chain_depth(prey, matrix, visited, start_time, time_limit)
+            
+            # Keep the largest depth found
+            if depth > max_prey_depth
+                max_prey_depth = depth
+            end
+            
+            # Backtrack: Remove prey from visited so other paths can use it
+            delete!(visited, prey)
+        end
+    end
+    
+    # My depth is 1 (me) + the deepest path below me
+    return 1.0 + max_prey_depth
+end
+
+# Computes the longest simple chain terminating at each species.
+# Returns a vector of length no_species
+# maxtime = time limit for each species search, in seconds
+function chain_depths(sp_A, no_species, SLN_ID; maxtime = 10)
+    trophic_height = zeros(Float64, no_species)
+    for i in 1:no_species
+        # Capture the start time for this specific search
+        t0 = time()
+        trophic_height[i] = get_max_chain_depth(i, sp_A, Set([i]), t0, maxtime)
+        if (time() - t0) > maxtime
+            println("  Warning: search for species $i in $SLN_ID timed out. ",
+                    "Result may be underestimated.")
+        end
+    end
+    return trophic_height
+end
+
+# ============================================================
+# 6. Modularity
+# ============================================================
+
+# All of these work on Au: the undirected true/false adjacency matrix, no self-loops
+const N_RESTARTS  = 100   # Louvain runs per web; best Q kept
+const N_TOP       = 10    # top runs compared for partition stability
+const MIN_LINKS_Q = 20    # below this many undirected links, Q is NaN: none of the 13 comparative
+                          # webs under 20 links had a Q distinguishable from random webs (Q_z < 2)
+const Z_HUB, PC_CONN = 2.5, 0.625   # role thresholds (Kortsch et al. 2015)
+
+# Newman–Girvan Q of a partition
+function modularity_Q(Au, memb)
+    k  = vec(sum(Au, dims = 2)); m2 = sum(k) # k is each species' degree; m2 is twice the total number of links
+    m2 == 0 && return NaN
+    sum(sum(Au[idx, idx]) / m2 - (sum(k[idx]) / m2)^2 # fraction of all link endpoints inside module vs. null expectation (random placement). higher Q means more links are restricted to modules than chance predicts
+        for idx in (findall(==(c), memb) for c in unique(memb)))
+end
+
+# One Louvain run (Blondel et al. 2008). Returns community labels 1..K per node.
+# Aggregated graphs keep internal links on the diagonal (counted twice), so
+# row sums stay equal to node degrees at every level.
+function louvain(Au, rng)
+    W    = Float64.(Au)
+    memb = collect(1:size(W, 1))               # original node -> current-level node
+    while true
+        n = size(W, 1)
+        k = vec(sum(W, dims = 2)); m2 = sum(k)
+        m2 == 0 && return memb
+        comm = collect(1:n); tot = copy(k)     # community of each node; community degree totals
+        moved_any = false; improved = true
+        while improved                         # phase 1: local moves until none improve Q
+            improved = false
+            for i in shuffle(rng, 1:n)
+                ci = comm[i]; tot[ci] -= k[i]  # take i out of its community
+                links = Dict{Int, Float64}()   # weight from i to each neighbouring community
+                for j in 1:n
+                    (j != i && W[i, j] > 0) || continue
+                    links[comm[j]] = get(links, comm[j], 0.0) + W[i, j]
+                end
+                best_c = ci; best_gain = get(links, ci, 0.0) - tot[ci] * k[i] / m2
+                for (c, kic) in links
+                    gain = kic - tot[c] * k[i] / m2
+                    gain > best_gain + 1e-12 && ((best_c, best_gain) = (c, gain))
+                end
+                tot[best_c] += k[i]
+                if best_c != ci
+                    comm[i] = best_c; improved = moved_any = true
+                end
+            end
+        end
+        moved_any || return memb
+        labels = unique(comm)                  # phase 2: communities become nodes
+        relab  = Dict(c => a for (a, c) in enumerate(labels))
+        comm   = [relab[c] for c in comm]
+        P = zeros(n, length(labels)); for i in 1:n; P[i, comm[i]] = 1.0; end
+        W    = P' * W * P
+        memb = comm[memb]
+    end
+end
+
+# Normalized mutual information between two labelings (Danon et al. 2005).
+# 1 = identical up to relabeling, 0 = independent.
+function nmi(a::AbstractVector, b::AbstractVector)
+    n = length(a)
+    ca = Dict{eltype(a), Int}(); cb = Dict{eltype(b), Int}(); cab = Dict{Tuple{eltype(a), eltype(b)}, Int}()
+    for (x, y) in zip(a, b)
+        ca[x] = get(ca, x, 0) + 1; cb[y] = get(cb, y, 0) + 1
+        cab[(x, y)] = get(cab, (x, y), 0) + 1
+    end
+    H(c) = -sum(v / n * log(v / n) for v in values(c))
+    Ha, Hb = H(ca), H(cb)
+    Ha + Hb == 0 && return 1.0                 # both a single group
+    I_ab = sum(v / n * log(v * n / (ca[x] * cb[y])) for ((x, y), v) in cab)
+    2 * I_ab / (Ha + Hb)
+end
+
+# Best of N_RESTARTS Louvain runs. Stability = mean pairwise NMI among the
+# N_TOP highest-Q runs (near 1: the partition is robust; low: many near-equal partitions).
+function best_partition(Au, rng)
+    runs  = [louvain(Au, rng) for _ in 1:N_RESTARTS]
+    Qs    = [modularity_Q(Au, r) for r in runs]
+    top   = runs[sortperm(Qs, rev = true)[1:min(N_TOP, end)]]
+    pairs = [nmi(top[a], top[b]) for a in eachindex(top) for b in a+1:length(top)]
+    return top[1], maximum(Qs), isempty(pairs) ? NaN : mean(pairs)
+end
+
+# Guimerà & Amaral (2005) functional roles relative to a partition:
+# z  = within-module degree, standardized within the node's module
+# PC = participation coefficient, 1 - sum_c (k_ic / k_i)^2 (0 = all links in own module)
+function module_roles(Au, memb)
+    S = length(memb); k = vec(sum(Au, dims = 2))
+    kin = [count(j -> Au[i, j] && memb[j] == memb[i], 1:S) for i in 1:S]
+    z = zeros(S); PC = zeros(S)
+    for c in unique(memb)
+        idx = findall(==(c), memb); sd = std(kin[idx])   # NaN for singleton modules
+        sd > 0 && (z[idx] = (kin[idx] .- mean(kin[idx])) ./ sd)
+    end
+    for i in 1:S
+        k[i] == 0 && continue
+        kic = Dict{Int, Int}()
+        for j in findall(Au[i, :]); kic[memb[j]] = get(kic, memb[j], 0) + 1; end
+        PC[i] = 1 - sum((v / k[i])^2 for v in values(kic))
+    end
+    return z, PC
+end
+
+module_role(z, pc) = z >= Z_HUB ? (pc >= PC_CONN ? "network_connector" : "module_hub") :
+                                  (pc >= PC_CONN ? "connector"         : "peripheral")
+
+# Degree-preserving null web via random edge swaps (10 swaps per link)
+function rewire(Au, rng; n_swaps = 10)
+    A = copy(Au); S = size(A, 1)
+    E = [(i, j) for i in 1:S for j in i+1:S if A[i, j]]
+    for _ in 1:n_swaps * length(E)
+        e1, e2 = rand(rng, eachindex(E)), rand(rng, eachindex(E))
+        (a, b), (c, d) = E[e1], E[e2]
+        rand(rng, Bool) && ((c, d) = (d, c))
+        (a == d || c == b || A[a, d] || A[c, b]) && continue
+        A[a, b] = A[b, a] = A[c, d] = A[d, c] = false
+        A[a, d] = A[d, a] = A[c, b] = A[b, c] = true
+        E[e1], E[e2] = (a, d), (c, b)
+    end
+    return A
+end
+
+# z-score of observed Q against best Q of n_null rewired webs
+function null_Qz(Au, Q_obs, n_null, rng)
+    Qn = [best_partition(rewire(Au, rng), rng)[2] for _ in 1:n_null]
+    (Q_obs - mean(Qn)) / std(Qn)
+end

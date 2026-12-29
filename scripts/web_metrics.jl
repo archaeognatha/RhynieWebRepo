@@ -15,14 +15,16 @@
 #   --out FILE      metrics table path   (default: <in-dir>/WebMetrics_<name>.csv)
 #   --node-dir DIR  per-node output dir  (default: <in-dir>)
 #   --maxtime N     chain-search time limit per species, seconds (default: 10)
+#   --seed N        RNG seed for module detection (default: 1)
+#   --n-null N      degree-preserving null webs for Q z-score (default: 0 = skip)
 # ============================================================
 
-using CSV, DataFrames, Graphs, LinearAlgebra, Statistics
+using CSV, DataFrames, Graphs, LinearAlgebra, Random, Statistics
 
-# @__DIR__ is the folder holding THIS script, so the includes resolve
+# All helper functions live in metric_functions.jl; this file is the workflow.
+# @__DIR__ is the folder holding THIS script, so the include resolves
 # no matter which directory you launch julia from.
-include(joinpath(@__DIR__, "loop_finder.jl"))
-include(joinpath(@__DIR__, "max_chain_calcs.jl"))
+include(joinpath(@__DIR__, "metric_functions.jl"))
 
 # ------------------------------------------------------------
 # Argument parsing
@@ -32,8 +34,6 @@ function opt_val(flag::String, default = nothing)
     i = findfirst(==(flag), ARGS)
     (i === nothing || i == length(ARGS)) ? default : ARGS[i + 1]
 end
-
-opt_flag(flag::String) = flag in ARGS
 
 function parse_args()
     in_dir   = opt_val("--in-dir")                       # e.g., SLNs/rhynie_unlumped_complete/ts
@@ -62,83 +62,19 @@ function parse_args()
         out      = out,
         node_dir = node_dir,
         maxtime  = parse(Float64, opt_val("--maxtime", "10")),
+        seed     = parse(Int, opt_val("--seed", "1")),
+        n_null   = parse(Int, opt_val("--n-null", "0")),
     )
-end
-
-# Closeness = (S-1) / sum of finite distances to all other nodes; 0 if no finite distances.
-function closeness(dists, self, S, INF)
-    s = sum(d for (k, d) in enumerate(dists) if k != self && d < INF; init = 0)
-    s > 0 ? (S - 1) / s : 0.0
-end
-
-# Function to calculate share of a node's resource intake that traces back to 
-# basal nodes with a given weight. Equivalent to the expected weight reached 
-# by a walk down resource links, choosing uniformly among a node's resources
-# at each step. Weights on non-basal nodes are currently ignored
-# Returns (propagated, direct); direct is the one-step version, NaN for basal nodes.
-function basal_derived_fraction(A::AbstractMatrix, basal_weight::AbstractVector{<:Real})
-    S     = size(A, 1)
-    k     = vec(sum(A, dims = 2))      # number of resources per node
-    cons  = findall(>(0), k)
-    basal = findall(==(0), k)
-
-    g = zeros(Float64, S)
-    direct = fill(NaN, S)
-    g[basal] .= basal_weight[basal]
-    isempty(cons) && return g, direct
-
-    W = A[cons, :] ./ k[cons]          # row-normalised consumer rows
-    b = W[:, basal] * g[basal]         # one-step share drawn from weighted basal nodes
-    direct[cons] = b
-    try
-        g[cons] = (I - W[:, cons]) \ b
-    catch err
-        err isa SingularException || rethrow()
-        @warn "basal_derived_fraction: no path from some consumer to a basal node"
-        return fill(NaN, S), direct
-    end
-    return g, direct
-end
-
-# Basal node report to flag miscoded basal species/detritus
-# Lists unique basal node compositions (avoids repeating across replicates)
-# Splits lumped trophospecies on ';'
-function report_basal(SLN_ID, guilds, is_basal, is_detritus, seen)
-    new_rows = Tuple{String, Bool}[]
-    for i in findall(is_basal)
-        parts = [(String(p), is_detritus[i]) for p in split(guilds[i], ';')]
-        any(p -> !(p in seen), parts) || continue
-        union!(seen, parts)
-        push!(new_rows, (guilds[i], is_detritus[i]))
-    end
-    isempty(new_rows) && return
-    println("   BASAL REPORT ($SLN_ID) — basal guilds not seen before:")
-    for (g, det) in sort(new_rows)
-        println("      ", det ? "detritus  " : "producer  ", g)
-    end
 end
 
 # ------------------------------------------------------------
 # main
 function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
-              node_dir::AbstractString, maxtime::Real)
+              node_dir::AbstractString, maxtime::Real, seed::Integer, n_null::Integer)
 
-    # create an empty dataframe to populate with metric values for each web
-    SLN_stats_out = DataFrame(SLN_ID = String[], Detritus = Int64[], S = Float64[], interactions = Float64[], L_D = Float64[], C = Float64[],
-        Basal = Float64[], Top = Float64[], Carniv = Float64[], Herbiv = Float64[], Herbiv_true = Float64[], ProdFeed = Float64[],
-        Animals = Float64[], BasalAnimals = Float64[], AnimHerbiv_true = Float64[], AnimPred = Float64[],
-        green_frac_mean = Float64[], green_frac_sd = Float64[],
-        green_direct_mean = Float64[], green_direct_sd = Float64[],
-        cross_habitat_L = Float64[], aqu_from_terr = Float64[],
-        terr_from_aqu = Float64[], terr_with_aqu = Float64[],       
-        meanInDegree = Float64[], sdInDegree = Float64[], 
-        mean_NTP = Float64[], sd_NTP = Float64[], max_NTP = Float64[], 
-        TrOmniv = Float64[], q_inCoherence = Float64[], 
-        diameter = Float64[], max_chain_len = Float64[],
-        mean_path_len = Float64[], sd_path_len = Float64[],
-        loop = Float64[], Modularity = Float64[]
-    )
-   
+    # one named row of network-level metrics per web; becomes the WebMetrics table
+    web_rows = NamedTuple[]
+
     # create an empty dataframe to populate with node-level metric values for each web
     node_out = DataFrame()
 
@@ -204,8 +140,8 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         no_species = size(sp_A)[1]
         ## link density
         L_D = interactions/no_species
-        ## connectance
-        C = interactions/(no_species*(no_species-1))
+        ## directed connectance, L/S^2 (S^2 because cannibalistic links are possible and counted in L)
+        C = interactions/no_species^2
 
         #------------------------------------#
         ### Shortest paths (consumer -> resource direction) ###
@@ -214,8 +150,18 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         D   = floyd_warshall_shortest_paths(SimpleDiGraph(sp_A)).dists
         INF = typemax(eltype(D))
 
+        # Prey/predator counts and basic node sets, used throughout
+        n_prey    = vec(sum(sp_A, dims = 2))   # row sums = resources per node
+        n_preds   = vec(sum(sp_A, dims = 1))   # column sums = consumers per node
+        is_basal  = n_prey .== 0
+        is_top    = n_preds .- diag(sp_A) .== 0   # no predators other than its own species
+        basal_idx = findall(is_basal)
+        cons_idx  = findall(.!is_basal)
+        consumers = length(cons_idx)
+        sp_P[!, :sp_no_prey]  = n_prey
+        sp_P[!, :sp_no_preds] = n_preds
+
         # consumers with no path down to any basal node (breaks basal_derived_fraction)
-        basal_idx = findall(==(0), vec(sum(sp_A, dims = 2)))
         stranded  = isempty(basal_idx) ? Int[] :
                     [i for i in 1:no_species if !(i in basal_idx) &&
                                                 all(D[i, j] == INF for j in basal_idx)]
@@ -227,35 +173,9 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         end
 
         #------------------------------------#
-        ### Check if no_preds and no_prey columns are missing/empty and fill in if so
-
-        # Make sure sp_no_prey and sp_no_preds columns are mutable and allow missing type
-        for colname in [:sp_no_prey, :sp_no_preds]
-            if !( colname in names(sp_P) )
-                sp_P[!, colname] = Vector{Union{Missing, Int}}(missing, nrow(sp_P))
-            elseif !(eltype(sp_P[!, colname]) <: Union{Missing, Int})
-                T = nonmissingtype(eltype(sp_P[!, colname]))
-                sp_P[!, colname] = Vector{Union{Missing, T}}(sp_P[!, colname])
-            end
-        end
-
-        # Fill in missing predator/prey counts
-        for i in 1:no_species
-            if ismissing(sp_P.sp_no_prey[i])
-                sp_P.sp_no_prey[i] = sum(sp_A[i, :])  # Row = outgoing links (prey)
-            end
-            if ismissing(sp_P.sp_no_preds[i])
-                sp_P.sp_no_preds[i] = sum(sp_A[:, i])  # Col = incoming links (predators)
-            end
-        end
-
-        #------------------------------------#
         ### Trophic Composition ###
 
-        ## Basal: fraction of total species (minus detritus) that eat only basal species
-
-        # Identify basal species (no incoming links)
-        is_basal = [sum(sp_A[i, j] for j in 1:no_species) == 0 for i in 1:no_species]
+        ## Basal: fraction of total species (minus detritus) with no resources of their own
         
         # Identify how many of the taxa are detritus and report how many detrital nodes are in the web
         is_detritus   = occursin.("detritus", sp_P.guild)
@@ -266,8 +186,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
 
         Basal = (sum(is_basal)-length(detritalnodes))/(no_species-length(detritalnodes))
 
-        ## Top: fraction of total species (minus detritus) with no predators
-        is_top = [sum(sp_A'[i, j] for j in 1:no_species) == 0 for i in 1:no_species]
+        ## Top: fraction of total species (minus detritus) with no predators (cannibalism ignored)
 
         Top = sum(is_top .& .!is_detritus)/(no_species - Detritus)
 
@@ -279,15 +198,13 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         BasalAnimals = sum(is_basal .& is_animal)/no_species  # animals with no recorded diet (resolution gap)
         BasalAnimals > 0 && println("**Warning: $SLN_ID contains $(BasalAnimals*no_species) animal node(s) without resources. **")
         
-        consumers = 0; herbivores = 0; carnivores = 0; herbivores_true = 0
-        anim_herb_true = 0      # animals eating only basal nodes and at least one primary producer
+        herbivores = 0; carnivores = 0; herbivores_true = 0
+        anim_herb_true = 0      # animals eating only primary producers
         prod_feeders   = 0      # nodes with at least one living-producer resource
         anim_predators = 0      # animals eating at least one animal node
 
-        for i in 1:no_species
+        for i in cons_idx
             prey = findall(sp_A[i, :] .== 1)
-            isempty(prey) && continue # skip to the species if this one has no prey items
-            consumers += 1
 
             only_prod = all(j -> is_producer[j], prey) # true if all prey are primary producers
 
@@ -299,7 +216,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
             any(j -> is_producer[j], prey) && (prod_feeders += 1) # prod_feeders: at least one prey is a primary producers 
 
             if is_animal[i] # for each animal species...
-                all(j -> is_basal[j], prey) && only_prod && (anim_herb_true += 1) # incrememnt animal herbivores w/ at least one producer prey
+                only_prod && (anim_herb_true += 1) # increment animals whose prey are all primary producers
                 any(j -> is_animal[j], prey) && (anim_predators += 1) # increment animals which eat at least one animal
             end
         end
@@ -316,14 +233,15 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         AnimPred  = has_animal && n_animals > 0 ? anim_predators/n_animals : NaN # of animals that eat at least one other animal
         
         #------------------------------------#
-        ### Green fraction: share of resource intake derived from living producers
-        green_frac, green_direct = BasalAnimals == 0 ?
+        ### Green fraction: proportion of resource pathways that trace to living producers
+        # NaN if the web has no detritus node (would be 1 for every consumer by default)
+        # or has animals with no recorded diet (their pathways can't be traced)
+        green_frac, green_direct = Detritus > 0 && BasalAnimals == 0 ?
             basal_derived_fraction(sp_A, Float64.(is_producer)) :
             (fill(NaN, no_species), fill(NaN, no_species))        
         sp_P[!, :sp_green_frac]   = green_frac
         sp_P[!, :sp_green_direct] = green_direct
 
-        cons_idx          = findall(>(0), vec(sum(sp_A, dims = 2)))
         green_frac_mean   = mean(green_frac[cons_idx])
         green_frac_sd     = std(green_frac[cons_idx])
         green_direct_mean = mean(green_direct[cons_idx])
@@ -389,18 +307,15 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         sp_P[!, :sp_in_closeness]  = [closeness(D[i, :], i, no_species, INF) for i in 1:no_species]
 
         #calculate ntps
-        is_prod = sp_P.sp_no_prey .== 0
-        prods   = findall(is_prod)
-
         sp_P[!, :sp_ntp] = map(1:no_species) do i
-            is_prod[i] && return 1.0
+            is_basal[i] && return 1.0
             path_length = 0
             no_paths    = 0
             for j in findall(sp_A[i, :] .== 1)          # direct prey of i
-                if is_prod[j]
+                if is_basal[j]
                     no_paths += 1
                 else                                     # consumer prey: count paths on to producers
-                    for k in prods
+                    for k in basal_idx
                         if D[j, k] < INF
                             path_length += D[j, k]
                             no_paths    += 1
@@ -429,7 +344,6 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
 
         # make a list of all edges (trophic links) in the SLN
         graph = DiGraph(sp_A)
-        links = collect(edges(graph))
 
         # create an empty vector to store ntp differences for all edges 
         troph_distances = Float64[]
@@ -497,9 +411,43 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         end
         
         #------------------------------------#
-        ### Modularity ###
+        ### Clustering + modularity (on undirected network) ###
+        
+        # Links treated directionless; self-loops (cannibalism) dropped, since they
+        # can't form triangles and modularity convention ignores them.
+        Au = (sp_A .+ sp_A') .> 0 # make symmetric true/false matrix
+        Au[diagind(Au)] .= false # is sp. i a predator or prey of sp. j in Au[i,j]
+        ug = SimpleGraph(Int.(Au))
 
+        ## Clustering: Watts–Strogatz mean local clustering (as in Dunne et al. 2002).
+        # Nodes with <2 neighbours score 0 and are included in the mean.
+        sp_P[!, :sp_clustering] = local_clustering_coefficient(ug) # per node clustering values
+        Clustering = mean(sp_P.sp_clustering) # representative clustering value for network
+        
+        ## Modularity: Newman–Girvan Q of the best Louvain partition
+        rng = Xoshiro(seed + index)     # set up per-web replicability
+        n_links_u = sum(Au) ÷ 2         # number of undirected links, self-loops excluded
+        if n_links_u >= MIN_LINKS_Q
+            memb, Modularity, mod_stability = best_partition(Au, rng)
+            n_modules = maximum(memb)
+            mod_z, mod_PC = module_roles(Au, memb)
+            Q_z = n_null > 0 ? null_Qz(Au, Modularity, n_null, rng) : NaN
+            sp_P[!, :sp_module]      = memb
+            sp_P[!, :sp_module_z]    = mod_z
+            sp_P[!, :sp_module_PC]   = mod_PC
+            sp_P[!, :sp_module_role] = module_role.(mod_z, mod_PC)
+        else
+            Modularity = n_modules = mod_stability = Q_z = NaN
+            for col in (:sp_module, :sp_module_z, :sp_module_PC, :sp_module_role)
+                sp_P[!, col] = fill(missing, no_species)
+            end
+        end
 
+        ## Habitat NMI: do modules recover terrestrial / aquatic / both? (Rhynie, Messel)
+        hab_label = ifelse.(terr_only, "terr", ifelse.(aqu_only, "aqu",
+                    ifelse.(is_terr .& is_aqu, "both", "none")))
+        nmi_habitat = has_habitat && any(terr_only) && any(aqu_only) && !isnan(Modularity) ?
+                      nmi(sp_P.sp_module, hab_label) : NaN
         
         #------------------------------------#
         #### Metrics Output ####
@@ -508,19 +456,20 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         append!(node_out, sp_P; cols = :union, promote = true)
 
         # push metrics to SLN_stats_out
-        push!(SLN_stats_out, (SLN_ID, Detritus, no_species, interactions, L_D, C, 
+        push!(web_rows, (; SLN_ID, Detritus, S = no_species, interactions, L_D, C, 
             Basal, Top, Carniv, Herbiv, Herbiv_true, ProdFeed, 
             Animals, BasalAnimals, AnimHerbiv_true, AnimPred,
             green_frac_mean, green_frac_sd, green_direct_mean, green_direct_sd,
             cross_habitat_L, aqu_from_terr, terr_from_aqu, terr_with_aqu,
             meanInDegree, sdInDegree, mean_NTP, sd_NTP, max_NTP,
             TrOmniv, q_inCoherence, diameter, max_chain_len,
-            mean_path_len, sd_path_len, loop, 0    
-        ))  # Order must match column order
+            mean_path_len, sd_path_len, loop, Clustering, 
+            Modularity, n_modules, mod_stability, Q_z, nmi_habitat 
+        ))
         println("Updated species info file #$(SLN_ID) and pushed metrics to dataframe.")
     end
-    # save SLN_stats_out as a csv
-    CSV.write(out, SLN_stats_out)
+    # save web_rows as a csv
+    CSV.write(out, DataFrame(web_rows))
     println("Successfully completed metrics calculations for $name and outputted table as .csv.")
 
     # save node_out as a csv
@@ -547,5 +496,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     println("  out:      ", a.out)
     println("  node-dir: ", a.node_dir)
     println("  maxtime:  ", a.maxtime)
-    main(a.in_dir, a.name, a.out, a.node_dir, a.maxtime)
+    println("  seed:     ", a.seed)
+    println("  n-null:   ", a.n_null)
+    main(a.in_dir, a.name, a.out, a.node_dir, a.maxtime, a.seed, a.n_null)
 end
