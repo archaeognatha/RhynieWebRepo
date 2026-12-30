@@ -39,7 +39,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 39,1,Uropoda cassidea (juv),Mesostigmata,Uropodidae,249,1
 40,1,Veigaia nemorensis (ad),Mesostigmata,Veigaiaidae,263,1
 41,1,Veigaia nemorensis (juv),Mesostigmata,Veigaiaidae,264,1
-42,2,Aporrectodea rosea (ad);Aporectodea longa (juv),Lumbricidae,Lumbricidae,274;574,;1
+42,2,Aporrectodea rosea (ad);Aporectodea longa (juv),Lumbricidae,Lumbricidae,274;574,1
 43,1,Aporrectodea rosea (juv),Lumbricidae,Lumbricidae,275,
 44,1,Lumbricus terrestris (ad),Lumbricidae,Lumbricidae,284,1
 45,1,Lumbricus terrestris (juv) {xl},Lumbricidae,Lumbricidae,285,1

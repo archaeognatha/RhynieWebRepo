@@ -59,7 +59,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 62,1,Veigaia nemorensis (ad),Mesostigmata,Veigaiaidae,263,1
 63,1,Veigaia sp (juv),Mesostigmata,Veigaiaidae,265,1
 64,1,Zercon cf gurensis sp1 (ad),Mesostigmata,Zerconidae,266,1
-65,11,Aporrectodea caliginosa (ad);Aporrectodea caliginosa (juv) {xl};Aporrectodea rosea (ad);Aporrectodea rosea (juv);cf Octolasion sp (juv);Aporrectodea caliginosa (juv) {xxxl};Aporrectodea sp (juv) {xxl};Lumbricus rubellus (ad) {xxl};Lumbricus rubellus (juv) {xxl};Octolasion tyrtaeum (ad) {xxxl};Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,271;272;274;275;288;741;742;743;744;747;748,1;
+65,11,Aporrectodea caliginosa (ad);Aporrectodea caliginosa (juv) {xl};Aporrectodea rosea (ad);Aporrectodea rosea (juv);cf Octolasion sp (juv);Aporrectodea caliginosa (juv) {xxxl};Aporrectodea sp (juv) {xxl};Lumbricus rubellus (ad) {xxl};Lumbricus rubellus (juv) {xxl};Octolasion tyrtaeum (ad) {xxxl};Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,271;272;274;275;288;741;742;743;744;747;748,1
 70,1,Achipteria coleoptrata,Oribatida,Achipteriidae,295,1
 71,1,Brachychthoniidae spp.,Oribatida,Brachychthoniidae,302,1
 72,1,Chamobates borealis,Oribatida,Chamobatidae,306,1

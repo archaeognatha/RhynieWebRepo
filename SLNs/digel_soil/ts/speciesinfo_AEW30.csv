@@ -31,8 +31,8 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 30,1,Dinychus perforatus juv,Mesostigmata,Urodinychidae,204,1
 31,1,Lysigamasus cornutus (ad),Mesostigmata,Pergamasinae,218,1
 32,1,Macrocheles dentatus (ad),Mesostigmata,Macrochelidae,225,1
-33,4,Aporrectodea rosea (ad);Aporectodea longa (juv);Aporectodea longa (ad);Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,274;574;575;748,;1
-34,2,Aporrectodea rosea (juv);Lumbricus sp. (juv),Lumbricidae,Lumbricidae,275;576,;1
+33,4,Aporrectodea rosea (ad);Aporectodea longa (juv);Aporectodea longa (ad);Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,274;574;575;748,1
+34,2,Aporrectodea rosea (juv);Lumbricus sp. (juv),Lumbricidae,Lumbricidae,275;576,1
 35,2,Lumbricus rubellus (ad) {xl};cf Octolasion sp (juv),Lumbricidae,Lumbricidae,280;288,1
 37,1,Atropacarus striculus,Oribatida,Phthiracaridae,298,1
 38,1,Ceratozetes gracilis,Oribatida,Ceratozetidae,305,1

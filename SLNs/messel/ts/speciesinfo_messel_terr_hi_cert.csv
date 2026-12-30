@@ -418,7 +418,7 @@ trophospecies_id,n_lumped,sp_name,guild,guild_1,guild_2,sp_id,higher_taxon,certa
 419,1,Palaeotididae (Palaeotis weigelti),herbivore ,herbivore,,419,Palaeognathae,3,1,1,1,0,602
 420,1,Gallinuloididae (Paraortygoides messelensis),herbivore ,herbivore,,420,Galliformes,3,1,1,1,0,603
 421,1,Gastornithidae (Gastornis geiselensis),predator ,predator,,421,Anseriformes,3,1,1,1,0,604
-422,2,Sulidae (Masillastega rectirostris);Amphilemuridae (Macrocranion tupaidon),piscivore ;omnivore ,piscivore;omnivore,,422;467,Pelecaniformes;Lipotyphla,3,3;1,1,1,1;0,606;668
+422,2,Sulidae (Masillastega rectirostris);Amphilemuridae (Macrocranion tupaidon),piscivore ;omnivore ,piscivore;omnivore,,422;467,Pelecaniformes;Lipotyphla,3,3;1,1,1,1,606;668
 423,1,Threskiornithidae (Rhynchaeitites messelensis),piscivore insectivore,piscivore,insectivore,423,Ciconiiformes,3,1,1,1,0,607
 424,1,?Phorusrhacidae (Aenigmavis sapea),predator ,predator,,424,Gruiformes',3,1,1,1,0,608
 425,1,Idiornithidae (Idiornis tuberculata),predator ,predator,,425,Gruiformes',3,1,1,1,0,609

@@ -39,7 +39,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 40,1,Trachytes pauperior (juv),Mesostigmata,Trachytidae,245,1
 41,1,Uropoda cassidea (ad),Mesostigmata,Uropodidae,248,1
 42,1,Veigaia nemorensis (ad),Mesostigmata,Veigaiaidae,263,1
-43,6,Aporrectodea rosea (ad);Aporrectodea rosea (juv);Aporectodea longa (juv);Aporrectodea sp (juv) {xxl};Lumbricus rubellus (juv) {xxl};Octolasion tyrtaeum (ad) {xxxl},Lumbricidae,Lumbricidae,274;275;574;742;744;747,;1
+43,6,Aporrectodea rosea (ad);Aporrectodea rosea (juv);Aporectodea longa (juv);Aporrectodea sp (juv) {xxl};Lumbricus rubellus (juv) {xxl};Octolasion tyrtaeum (ad) {xxxl},Lumbricidae,Lumbricidae,274;275;574;742;744;747,1
 45,1,Octolasion tyrtaeum (juv) {xl},Lumbricidae,Lumbricidae,287,1
 46,1,Achipteria coleoptrata,Oribatida,Achipteriidae,295,1
 47,1,Ceratozetes gracilis,Oribatida,Ceratozetidae,305,1

@@ -43,7 +43,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 44,1,Veigaia exigua (ad),Mesostigmata,Veigaiaidae,260,1
 45,1,Veigaia nemorensis (ad),Mesostigmata,Veigaiaidae,263,1
 46,1,Veigaia nemorensis (juv),Mesostigmata,Veigaiaidae,264,1
-47,3,Aporrectodea rosea (ad);Aporrectodea sp (juv) {xxl};Lumbricus rubellus (juv) {xxl},Lumbricidae,Lumbricidae,274;742;744,;1
+47,3,Aporrectodea rosea (ad);Aporrectodea sp (juv) {xxl};Lumbricus rubellus (juv) {xxl},Lumbricidae,Lumbricidae,274;742;744,1
 48,2,Lumbricus terrestris (ad);Lumbricus terrestris (juv) {xxxl},Lumbricidae,Lumbricidae,284;746,1
 49,1,Achipteria coleoptrata,Oribatida,Achipteriidae,295,1
 50,2,Atropacarus striculus;Damaeobelba minutissima,Oribatida,Phthiracaridae;Damaeidae,298;501,1

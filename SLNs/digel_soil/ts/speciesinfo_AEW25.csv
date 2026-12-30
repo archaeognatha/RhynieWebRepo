@@ -35,7 +35,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 38,1,Uroseius cylindricus (juv),Mesostigmata,Polyaspidae,255,1
 39,1,Veigaia nemorensis (ad),Mesostigmata,Veigaiaidae,263,1
 40,1,Veigaia nemorensis (juv),Mesostigmata,Veigaiaidae,264,1
-41,2,Aporrectodea rosea (ad);Aporectodea longa (juv),Lumbricidae,Lumbricidae,274;574,;1
+41,2,Aporrectodea rosea (ad);Aporectodea longa (juv),Lumbricidae,Lumbricidae,274;574,1
 42,1,Aporrectodea rosea (juv),Lumbricidae,Lumbricidae,275,
 43,1,Lumbricus terrestris (juv) {xl},Lumbricidae,Lumbricidae,285,1
 44,1,Atropacarus striculus,Oribatida,Phthiracaridae,298,1

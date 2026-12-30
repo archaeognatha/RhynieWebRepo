@@ -67,7 +67,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 70,1,Zercon cf gurensis sp1 (ad),Mesostigmata,Zerconidae,266,1
 71,1,Aporrectodea caliginosa (ad),Lumbricidae,Lumbricidae,271,1
 72,2,Aporrectodea caliginosa (juv) {xl};Lumbricus rubellus (juv) {xxl},Lumbricidae,Lumbricidae,272;744,1
-73,2,Aporrectodea rosea (ad);Aporrectodea caliginosa (juv) {xxxl},Lumbricidae,Lumbricidae,274;741,;1
+73,2,Aporrectodea rosea (ad);Aporrectodea caliginosa (juv) {xxxl},Lumbricidae,Lumbricidae,274;741,1
 74,1,Allosuctobelba grandis,Oribatida,Suctobelbidae,296,1
 75,1,Atropacarus striculus,Oribatida,Phthiracaridae,298,1
 76,1,Brachychthoniidae spp.,Oribatida,Brachychthoniidae,302,1

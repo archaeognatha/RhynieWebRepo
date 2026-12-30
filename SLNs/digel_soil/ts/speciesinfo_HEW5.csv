@@ -68,7 +68,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 71,1,Zercon cf gurensis sp1 (ad),Mesostigmata,Zerconidae,266,1
 72,1,Zercon sp (juv),Mesostigmata,Zerconidae,268,1
 73,1,Aporrectodea caliginosa (ad),Lumbricidae,Lumbricidae,271,1
-74,3,Aporrectodea rosea (ad);Aporrectodea rosea (juv);Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,274;275;748,;1
+74,3,Aporrectodea rosea (ad);Aporrectodea rosea (juv);Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,274;275;748,1
 76,1,Dendrobaena octaedra (ad),Lumbricidae,Lumbricidae,289,1
 77,1,Dendrobaena pygmaea (ad),Lumbricidae,Lumbricidae,293,1
 78,1,Achipteria coleoptrata,Oribatida,Achipteriidae,295,1

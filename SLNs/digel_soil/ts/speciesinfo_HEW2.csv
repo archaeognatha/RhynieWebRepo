@@ -47,7 +47,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 48,1,Veigaia nemorensis (ad),Mesostigmata,Veigaiaidae,263,1
 49,1,Veigaia nemorensis (juv),Mesostigmata,Veigaiaidae,264,1
 50,1,Zercon cf gurensis sp1 (ad),Mesostigmata,Zerconidae,266,1
-51,7,Aporrectodea caliginosa (juv) {xl};Aporrectodea rosea (ad);Aporrectodea rosea (juv);Lumbricus rubellus (ad) {xxl};Lumbricus rubellus (juv) {xxl};Octolasion tyrtaeum (ad) {xxxl};Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,272;274;275;743;744;747;748,1;
+51,7,Aporrectodea caliginosa (juv) {xl};Aporrectodea rosea (ad);Aporrectodea rosea (juv);Lumbricus rubellus (ad) {xxl};Lumbricus rubellus (juv) {xxl};Octolasion tyrtaeum (ad) {xxxl};Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,272;274;275;743;744;747;748,1
 54,1,Achipteria coleoptrata,Oribatida,Achipteriidae,295,1
 55,1,Brachychthoniidae spp.,Oribatida,Brachychthoniidae,302,1
 56,1,Carabodes labyrinthicus,Oribatida,Carabodidae,304,1

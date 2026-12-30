@@ -33,7 +33,7 @@ trophospecies_id,n_lumped,sp_name,guild,family,sp_id,animal
 34,1,Veigaia exigua (ad),Mesostigmata,Veigaiaidae,260,1
 35,1,Zercon cf gurensis sp1 (ad),Mesostigmata,Zerconidae,266,1
 36,1,Aporrectodea caliginosa (ad),Lumbricidae,Lumbricidae,271,1
-37,3,Aporrectodea caliginosa (juv) {xl};Aporrectodea rosea (ad);Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,272;274;748,1;
+37,3,Aporrectodea caliginosa (juv) {xl};Aporrectodea rosea (ad);Octolasion tyrtaeum (juv) {xxl},Lumbricidae,Lumbricidae,272;274;748,1
 39,1,Aporrectodea rosea (juv),Lumbricidae,Lumbricidae,275,
 40,2,Atropacarus striculus;Quadroppia quadricarinata,Oribatida,Phthiracaridae;Quadroppiidae,298;357,1
 41,1,Ceratozetes gracilis,Oribatida,Ceratozetidae,305,1
