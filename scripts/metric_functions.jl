@@ -189,9 +189,10 @@ end
 
 # All of these work on Au: the undirected true/false adjacency matrix, no self-loops
 const N_RESTARTS  = 100   # Louvain runs per web; best Q kept
+const N_RESTARTS_NULL = 20   # Louvain runs per random web
 const N_TOP       = 10    # top runs compared for partition stability
 const MIN_LINKS_Q = 20    # below this many undirected links, Q is NaN: none of the 13 comparative
-                          # webs under 20 links had a Q distinguishable from random webs (Q_z < 2)
+                          # webs under 20 links had a Q distinguishable from random webs
 const Z_HUB, PC_CONN = 2.5, 0.625   # role thresholds (Kortsch et al. 2015)
 
 # Newman–Girvan Q of a partition
@@ -262,8 +263,8 @@ end
 
 # Best of N_RESTARTS Louvain runs. Stability = mean pairwise NMI among the
 # N_TOP highest-Q runs (near 1: the partition is robust; low: many near-equal partitions).
-function best_partition(Au, rng)
-    runs  = [louvain(Au, rng) for _ in 1:N_RESTARTS]
+function best_partition(Au, rng, n_restarts = N_RESTARTS)
+    runs  = [louvain(Au, rng) for _ in 1:n_restarts]
     Qs    = [modularity_Q(Au, r) for r in runs]
     top   = runs[sortperm(Qs, rev = true)[1:min(N_TOP, end)]]
     pairs = [nmi(top[a], top[b]) for a in eachindex(top) for b in a+1:length(top)]
@@ -309,10 +310,13 @@ function rewire(Au, rng; n_swaps = 10)
     return A
 end
 
-# z-score of observed Q against best Q of n_null rewired webs
-function null_Qz(Au, Q_obs, n_null, rng)
-    Qn = [best_partition(rewire(Au, rng), rng)[2] for _ in 1:n_null]
-    (Q_obs - mean(Qn)) / std(Qn)
+# Excess modularity: observed Q minus the average Q of n_null rewired webs, i.e. how much
+# more modular a web is than random webs with the same number of links per species.
+# Raw Q isn't comparable across webs, since small or sparse webs score high by chance.
+# (Not a z-score: those grow with web size even when the structure is equally strong.)
+# Random webs get fewer Louvain runs than the real web to save time.
+function excess_Q(Au, Q_obs, n_null, rng)
+    Q_obs - mean(best_partition(rewire(Au, rng), rng, N_RESTARTS_NULL)[2] for _ in 1:n_null)
 end
 
 # ============================================================

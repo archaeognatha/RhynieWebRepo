@@ -42,7 +42,7 @@ function lump_trophospecies(input_dir::String, output_dir::String)
     info_files = sort(filter(f -> occursin(r"speciesinfo_.*\.csv", f), readdir(input_dir; join=true)))
 
     # create dataframe to store how many species were lumped in each web and whether any are from different guilds
-    lumping_summary = DataFrame(SLN_ID = String[], n_lumped = Int[], n_cross_guild = Int[])
+    lumping_summary = DataFrame(SLN_ID = String[], n_lumped = Int[], n_cross_guild = Int[], n_unlinked = Int[])
 
     n_SLNs = length(matrix_files)
 
@@ -70,6 +70,13 @@ function lump_trophospecies(input_dir::String, output_dir::String)
         A_df = CSV.read(matrix_path, DataFrame; header=false)
         A = Matrix(A_df)
         species_df = CSV.read(info_path, DataFrame; missingstring="NA")
+
+        # Drop species with no feeding links at all. They aren't part of the web, and
+        # would all be lumped into one meaningless trophospecies (no prey, no predators).
+        linked     = vec(sum(A, dims = 1)) .+ vec(sum(A, dims = 2)) .> 0
+        n_unlinked = count(.!linked)
+        A          = A[linked, linked]
+        species_df = species_df[linked, :]
         n = size(A, 1)
 
         ### 2. Get predator and prey sets for each species ###
@@ -138,7 +145,7 @@ function lump_trophospecies(input_dir::String, output_dir::String)
 
         # Add to lumping summary table
         push!(lumping_summary, (SLN_ID = name, n_lumped = n_lumped_taxa,
-                        n_cross_guild = n_cross_guild))
+                        n_cross_guild = n_cross_guild, n_unlinked = n_unlinked))
 
         ### 7. Write output ###
         CSV.write(joinpath(output_dir, "matrix_$name.csv"), Tables.table(A_reduced); writeheader=false)

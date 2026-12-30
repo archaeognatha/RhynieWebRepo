@@ -15,7 +15,7 @@
 #   --out FILE      metrics table path   (default: <in-dir>/WebMetrics_<name>.csv)
 #   --node-dir DIR  per-node output dir  (default: <in-dir>)
 #   --seed N        RNG seed for module detection (default: 1)
-#   --n-null N      degree-preserving null webs for Q z-score (default: 0 = skip)
+#   --n-null N      random webs per web for excess modularity, Q_excess (default: 10; 0 = skip)
 #   --guilds        also write GuildMetrics_<name>.csv to node-dir (webs with meaningful guilds only)
 # ============================================================
 
@@ -62,7 +62,7 @@ function parse_args()
         out      = out,
         node_dir = node_dir,
         seed     = parse(Int, opt_val("--seed", "1")),
-        n_null   = parse(Int, opt_val("--n-null", "0")),
+        n_null   = parse(Int, opt_val("--n-null", "10")),
         guilds   = "--guilds" in ARGS,
     )
 end
@@ -411,13 +411,13 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
             memb, Modularity, mod_stability = best_partition(Au, rng)
             n_modules = maximum(memb)
             mod_z, mod_PC = module_roles(Au, memb)
-            Q_z = n_null > 0 ? null_Qz(Au, Modularity, n_null, rng) : NaN
+            Q_excess = n_null > 0 ? excess_Q(Au, Modularity, n_null, rng) : NaN  # Q minus that of random webs
             sp_P[!, :sp_module]      = memb
             sp_P[!, :sp_module_z]    = mod_z
             sp_P[!, :sp_module_PC]   = mod_PC
             sp_P[!, :sp_module_role] = module_role.(mod_z, mod_PC)
         else
-            Modularity = n_modules = mod_stability = Q_z = NaN
+            Modularity = n_modules = mod_stability = Q_excess = NaN
             for col in (:sp_module, :sp_module_z, :sp_module_PC, :sp_module_role)
                 sp_P[!, col] = fill(missing, no_species)
             end
@@ -447,7 +447,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
             meanInDegree, sdInDegree, mean_NTP, sd_NTP, max_NTP,
             TrOmniv, q_inCoherence, diameter, max_chain_len, max_chain_simple,
             mean_path_len, sd_path_len, loop, Clustering, 
-            Modularity, n_modules, mod_stability, Q_z, nmi_habitat 
+            Modularity, n_modules, mod_stability, Q_excess, nmi_habitat 
         ))
         println("Updated species info file #$(SLN_ID) and pushed metrics to dataframe.")
     end
