@@ -14,7 +14,6 @@
 #   --name STR      label used in the output filename (default: slnid_stage e.g., rhynie_unlumped_complete_ts)                 
 #   --out FILE      metrics table path   (default: <in-dir>/WebMetrics_<name>.csv)
 #   --node-dir DIR  per-node output dir  (default: <in-dir>)
-#   --maxtime N     chain-search time limit per species, seconds (default: 10)
 #   --seed N        RNG seed for module detection (default: 1)
 #   --n-null N      degree-preserving null webs for Q z-score (default: 0 = skip)
 #   --guilds        also write GuildMetrics_<name>.csv to node-dir (webs with meaningful guilds only)
@@ -62,7 +61,6 @@ function parse_args()
         name     = name,
         out      = out,
         node_dir = node_dir,
-        maxtime  = parse(Float64, opt_val("--maxtime", "10")),
         seed     = parse(Int, opt_val("--seed", "1")),
         n_null   = parse(Int, opt_val("--n-null", "0")),
         guilds   = "--guilds" in ARGS,
@@ -72,7 +70,7 @@ end
 # ------------------------------------------------------------
 # main
 function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
-              node_dir::AbstractString, maxtime::Real, seed::Integer, n_null::Integer,
+              node_dir::AbstractString, seed::Integer, n_null::Integer,
               guilds::Bool)
 
     # one named row of network-level metrics per web; becomes the WebMetrics table
@@ -378,10 +376,10 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
         sd_path_len = std(lengths)
 
         #------------------------------------#
-        ### Max chain length
-        
-        trophic_heights = chain_depths(sp_A, no_species, SLN_ID, maxtime = maxtime)
-        max_chain_len = maximum(trophic_heights)
+        ### Max chain length (no. of links in the longest chain)
+
+        max_chain_len    = max_chain_length(sp_A, sp_P.sp_ntp)  # within loops, follows only links down in trophic position
+        max_chain_simple = max_chain_simple_length(sp_A)        # standard version, visits no species twice; NaN if large loops
 
         #------------------------------------#
         ### Loop ###
@@ -447,7 +445,7 @@ function main(in_dir::AbstractString, name::AbstractString, out::AbstractString,
             green_frac_mean, green_frac_sd, green_direct_mean, green_direct_sd,
             cross_habitat_L, aqu_from_terr, terr_from_aqu, terr_with_aqu,
             meanInDegree, sdInDegree, mean_NTP, sd_NTP, max_NTP,
-            TrOmniv, q_inCoherence, diameter, max_chain_len,
+            TrOmniv, q_inCoherence, diameter, max_chain_len, max_chain_simple,
             mean_path_len, sd_path_len, loop, Clustering, 
             Modularity, n_modules, mod_stability, Q_z, nmi_habitat 
         ))
@@ -483,9 +481,8 @@ if abspath(PROGRAM_FILE) == @__FILE__
     println("  name:     ", a.name)
     println("  out:      ", a.out)
     println("  node-dir: ", a.node_dir)
-    println("  maxtime:  ", a.maxtime)
     println("  seed:     ", a.seed)
     println("  n-null:   ", a.n_null)
     println("  guilds:   ", a.guilds)
-    main(a.in_dir, a.name, a.out, a.node_dir, a.maxtime, a.seed, a.n_null, a.guilds)
+    main(a.in_dir, a.name, a.out, a.node_dir, a.seed, a.n_null, a.guilds)
 end

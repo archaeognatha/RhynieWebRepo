@@ -119,69 +119,68 @@ end
 # 5. Max chain length
 # ============================================================
 
-# Defines recursive function to find depth
-    #    'current_node': The species we are looking at
-    #    'visited': A list of species already in this specific food chain
+# Longest food chain in a web, counted in links (plant -> herbivore = 1).
+# A chain runs from any species down to a basal node. Cannibalism is ignored.
+# Trophic loops (A eats B eats A) would let a chain wander around the loop, so links
+# between species in the same loop only count if they lead down to a lower trophic
+# position (ntp). In webs without loops, no links are left out.
+function max_chain_length(A, ntp)
+    S       = size(A, 1)
+    in_loop = zeros(Int, S)      # which loop group each species is in (species not in a loop are alone in theirs)
+    groups  = strongly_connected_components(SimpleDiGraph(A))
+    for (n, group) in enumerate(groups); in_loop[group] .= n; end
 
-function get_max_chain_depth(node_id, matrix, visited, start_time, time_limit)
-        
-    # Find all prey for this node (Where matrix row has 1s)
-    prey_list = findall(matrix[node_id, :] .== 1)
-        
-    # If no prey, this is the end of the line (Basal)
-    if isempty(prey_list)
-        return 1.0
+    # links a chain can follow, from consumer i to resource j
+    g = SimpleDiGraph(S)
+    for i in 1:S, j in findall(!=(0), A[i, :])
+        (in_loop[i] != in_loop[j] || ntp[j] < ntp[i] - 1e-9) && add_edge!(g, i, j)
     end
-    
-    max_prey_depth = 0.0
-    
-    for prey in prey_list
-        # --- TIME CHECK ---
-        # Check time inside the loop. 
-        # If time runs out, we BREAK the loop but keep our current 'max_prey_depth'.
-        if (time() - start_time) > time_limit
-            break 
-        end
-        # ---------------------------
 
-        # Only proceed if we haven't eaten this species in this chain yet
-        if !(prey in visited)
-            
-            # Add prey to visited list for the next step
-            push!(visited, prey)
-            
-            # Go deeper
-            depth = get_max_chain_depth(prey, matrix, visited, start_time, time_limit)
-            
-            # Keep the largest depth found
-            if depth > max_prey_depth
-                max_prey_depth = depth
-            end
-            
-            # Backtrack: Remove prey from visited so other paths can use it
-            delete!(visited, prey)
-        end
+    # work up from the bottom: a species' longest chain is 1 link more than its best resource's
+    longest = fill(-Inf, S)      # -Inf = no route down to a basal node
+    for i in reverse(topological_sort(g))
+        resources  = outneighbors(g, i)
+        longest[i] = all(==(0), A[i, :]) ? 0.0 : maximum(1 .+ longest[resources]; init = -Inf)
     end
-    
-    # My depth is 1 (me) + the deepest path below me
-    return 1.0 + max_prey_depth
+    return maximum(longest)
 end
 
-# Computes the longest simple chain terminating at each species.
-# Returns a vector of length no_species
-# maxtime = time limit for each species search, in seconds
-function chain_depths(sp_A, no_species, SLN_ID; maxtime = 10)
-    trophic_height = zeros(Float64, no_species)
-    for i in 1:no_species
-        # Capture the start time for this specific search
-        t0 = time()
-        trophic_height[i] = get_max_chain_depth(i, sp_A, Set([i]), t0, maxtime)
-        if (time() - t0) > maxtime
-            println("  Warning: search for species $i in $SLN_ID timed out. ",
-                    "Result may be underestimated.")
+const MAX_LOOP = 10   # largest loop group (no. of species) for which max_chain_simple_length is calculated
+
+# Standard version of max chain length, as a check on max_chain_length: the longest chain
+# that visits no species twice ("simple food chain", Cohen 1991; Williams & Martinez 2000).
+# Unlike max_chain_length, chains can go around loops, so it is always at least as long.
+# Works up from the bottom of the web one loop group at a time; only routes inside a
+# group need an exhaustive search. Returns NaN if a group has more than max_loop species:
+# the search gets very slow, and the longest chain is mostly a tour around the loop.
+function max_chain_simple_length(A, max_loop = MAX_LOOP)
+    S = size(A, 1)
+    prey     = [[j for j in findall(!=(0), A[i, :]) if j != i] for i in 1:S]   # cannibalism ignored
+    g        = SimpleDiGraph(S); for i in 1:S, j in prey[i]; add_edge!(g, i, j); end
+    groups = strongly_connected_components(g)
+    maximum(length, groups) > max_loop && return NaN
+    order    = reverse(topological_sort(condensation(g, groups)))            # basal end first
+
+    best = fill(-Inf, S)     # longest chain from each species down to a basal node
+    for group in groups[order]
+        # leave[v]: longest chain if v is the last species visited inside this group
+        leave = Dict(v => (all(==(0), A[v, :]) ? 0.0 :
+                     maximum(1 + best[w] for w in prey[v] if !(w in group); init = -Inf)) for v in group)
+        top = maximum(values(leave))
+        visited = Set{Int}()
+        function search(v, len, longest)       # len = links used so far inside the group
+            longest = max(longest, len + leave[v])
+            len + (length(group) - length(visited) - 1) + top <= longest && return longest   # can't do better
+            push!(visited, v)
+            for w in prey[v]
+                (w in group && !(w in visited)) && (longest = search(w, len + 1, longest))
+            end
+            delete!(visited, v)
+            return longest
         end
+        for u in group; best[u] = search(u, 0, -Inf); end
     end
-    return trophic_height
+    return maximum(best)
 end
 
 # ============================================================
